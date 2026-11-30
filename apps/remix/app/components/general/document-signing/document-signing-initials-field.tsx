@@ -10,11 +10,18 @@ import type {
   TRemovedSignedFieldWithTokenMutationSchema,
   TSignFieldWithTokenMutationSchema,
 } from '@documenso/trpc/server/field-router/schema';
+import { Button } from '@documenso/ui/primitives/button';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@documenso/ui/primitives/dialog';
+import { Input } from '@documenso/ui/primitives/input';
+import { Label } from '@documenso/ui/primitives/label';
 import { useToast } from '@documenso/ui/primitives/use-toast';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react';
 import { Trans } from '@lingui/react/macro';
+import { useState } from 'react';
 import { useRevalidator } from 'react-router';
+
+import { useRequiredDocumentSigningAuthContext } from './document-signing-auth-provider';
 
 import { DocumentSigningFieldContainer } from './document-signing-field-container';
 import {
@@ -41,10 +48,36 @@ export const DocumentSigningInitialsField = ({
   const { revalidate } = useRevalidator();
   const analytics = useAnalytics();
 
-  const { fullName } = useRequiredDocumentSigningContext();
+  const { fullName, setFullName } = useRequiredDocumentSigningContext();
   const { recipient, isAssistantMode } = useDocumentSigningRecipientContext();
+  const { executeActionAuthProcedure } = useRequiredDocumentSigningAuthContext();
 
   const initials = extractInitials(fullName);
+
+  // KRE8ivU: when the recipient name is a role label (for example "Guardian"),
+  // no name is prefilled, so there are no initials yet. Ask for the full name
+  // first, the same way the Name field does, instead of saving blank initials.
+  const [showFullNameModal, setShowFullNameModal] = useState(false);
+  const [localFullName, setLocalFullName] = useState('');
+
+  const onPreSign = () => {
+    if (!initials && !isAssistantMode) {
+      setShowFullNameModal(true);
+      return false;
+    }
+
+    return true;
+  };
+
+  const onDialogSignClick = () => {
+    setShowFullNameModal(false);
+    setFullName(localFullName.trim());
+
+    void executeActionAuthProcedure({
+      onReauthFormSubmit: async (authOptions) => await onSign(authOptions, extractInitials(localFullName.trim())),
+      actionTarget: field.type,
+    });
+  };
 
   const { mutateAsync: signFieldWithToken, isPending: isSignFieldWithTokenLoading } =
     trpc.field.signFieldWithToken.useMutation(DO_NOT_INVALIDATE_QUERY_ON_MUTATION);
@@ -57,9 +90,14 @@ export const DocumentSigningInitialsField = ({
   const safeFieldMeta = ZInitialsFieldMeta.safeParse(field.fieldMeta);
   const parsedFieldMeta = safeFieldMeta.success ? safeFieldMeta.data : null;
 
-  const onSign = async (authOptions?: TRecipientActionAuth) => {
+  const onSign = async (authOptions?: TRecipientActionAuth, nameInitials?: string) => {
     try {
-      const value = initials ?? '';
+      const value = nameInitials || initials || '';
+
+      if (!value && !isAssistantMode) {
+        setShowFullNameModal(true);
+        return;
+      }
 
       const payload: TSignFieldWithTokenMutationSchema = {
         token: recipient.token,
@@ -137,7 +175,13 @@ export const DocumentSigningInitialsField = ({
   };
 
   return (
-    <DocumentSigningFieldContainer field={field} onSign={onSign} onRemove={onRemove} type="Initials">
+    <DocumentSigningFieldContainer
+      field={field}
+      onPreSign={onPreSign}
+      onSign={onSign}
+      onRemove={onRemove}
+      type="Initials"
+    >
       {isLoading && <DocumentSigningFieldsLoader />}
 
       {!field.inserted && (
@@ -151,6 +195,57 @@ export const DocumentSigningInitialsField = ({
           {field.customText}
         </DocumentSigningFieldsInserted>
       )}
+      <Dialog open={showFullNameModal} onOpenChange={setShowFullNameModal}>
+        <DialogContent>
+          <DialogTitle>
+            <Trans>
+              Sign as
+              <div>
+                {recipient.name} <div className="text-foreground">({recipient.email})</div>
+              </div>
+            </Trans>
+          </DialogTitle>
+
+          <div>
+            <Label htmlFor="initials-full-name">
+              <Trans>Full Name</Trans>
+            </Label>
+
+            <Input
+              id="initials-full-name"
+              type="text"
+              className="mt-2"
+              value={localFullName}
+              onChange={(e) => setLocalFullName(e.target.value.trimStart())}
+            />
+          </div>
+
+          <DialogFooter>
+            <div className="flex w-full flex-1 flex-nowrap gap-4">
+              <Button
+                type="button"
+                className="flex-1"
+                variant="secondary"
+                onClick={() => {
+                  setShowFullNameModal(false);
+                  setLocalFullName('');
+                }}
+              >
+                <Trans>Cancel</Trans>
+              </Button>
+
+              <Button
+                type="button"
+                className="flex-1"
+                disabled={!extractInitials(localFullName.trim())}
+                onClick={() => onDialogSignClick()}
+              >
+                <Trans>Sign</Trans>
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </DocumentSigningFieldContainer>
   );
 };

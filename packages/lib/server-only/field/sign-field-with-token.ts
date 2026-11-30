@@ -212,6 +212,13 @@ export const signFieldWithToken = async ({
     throw new Error('Typed signatures are not allowed. Please draw your signature');
   }
 
+  // KRE8ivU: never save blank initials (for example when no name was typed yet).
+  if (field.type === FieldType.INITIALS && !(customText ?? '').trim()) {
+    throw new AppError(AppErrorCode.INVALID_BODY, {
+      message: 'Type your full name to add initials.',
+    });
+  }
+
   if (field.fieldMeta?.readOnly && !AUTO_SIGNABLE_FIELD_TYPES.includes(field.type)) {
     // !: This is a bit of a hack at the moment, readonly fields with default values
     // !: should be inserted with their default value on document creation instead of
