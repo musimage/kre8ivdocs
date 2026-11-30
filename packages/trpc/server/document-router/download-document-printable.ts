@@ -12,7 +12,8 @@ import {
 } from './download-document-printable.types';
 
 /**
- * KRE8ivU: printable PDF of a DRAFT for paper signing. Read-only. Uses the same
+ * KRE8ivU: printable PDF of a draft or sent form, or a reference copy of a
+ * completed form. Read-only. Uses the same
  * visibility rules as viewing the document. Nothing is sent or changed.
  */
 export const downloadDocumentPrintableRoute = authenticatedProcedure
@@ -35,7 +36,7 @@ export const downloadDocumentPrintableRoute = authenticatedProcedure
       where: envelopeWhereInput,
       include: {
         recipients: { select: { id: true, name: true, signingOrder: true } },
-        fields: true,
+        fields: { include: { signature: true } },
         envelopeItems: {
           include: { documentData: true },
           orderBy: { order: 'asc' },
@@ -47,20 +48,34 @@ export const downloadDocumentPrintableRoute = authenticatedProcedure
       throw new AppError(AppErrorCode.NOT_FOUND, { message: 'Envelope not found' });
     }
 
-    if (envelope.status !== DocumentStatus.DRAFT) {
+    const allowed: DocumentStatus[] = [DocumentStatus.DRAFT, DocumentStatus.PENDING, DocumentStatus.COMPLETED];
+
+    if (!allowed.includes(envelope.status)) {
       throw new AppError(AppErrorCode.INVALID_REQUEST, {
-        message: 'Download to print is only available for drafts',
+        message: 'This download is only available for draft, sent or completed documents',
       });
     }
 
+    // Completed forms: a reference copy built from the original PDF and saved
+    // values. The sealed signed PDF is never read or changed here.
+    const isCompleted = envelope.status === DocumentStatus.COMPLETED;
+
     const items = await Promise.all(
       envelope.envelopeItems.map(async (item) => ({
-        pdfData: await getFileServerSide({ type: item.documentData.type, data: item.documentData.data }),
+        pdfData: await getFileServerSide({
+          type: item.documentData.type,
+          // Completed: start from the original upload, never the sealed PDF.
+          data: isCompleted ? item.documentData.initialData : item.documentData.data,
+        }),
         fields: envelope.fields.filter((field) => field.envelopeItemId === item.id),
       })),
     );
 
-    const pdf = await generatePrintableDraftPdf({ items, recipients: envelope.recipients });
+    const pdf = await generatePrintableDraftPdf({
+      items,
+      recipients: envelope.recipients,
+      footerText: isCompleted ? 'Reference copy, not the signed record. The signed PDF is the legal copy.' : undefined,
+    });
 
     return {
       data: Buffer.from(pdf).toString('base64'),

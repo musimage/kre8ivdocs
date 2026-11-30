@@ -1,5 +1,5 @@
 import { prisma } from '@documenso/prisma';
-import { DocumentSource, EnvelopeType, FieldType, WebhookTriggerEvents } from '@prisma/client';
+import { DocumentSource, EnvelopeType, WebhookTriggerEvents } from '@prisma/client';
 import pMap from 'p-map';
 import { omit } from 'remeda';
 
@@ -196,18 +196,11 @@ export const duplicateEnvelope = async ({ id, userId, teamId, overrides }: Dupli
               ? {
                   createMany: {
                     data: recipient.fields.map((field) => {
-                      // Keep staff-typed locked text and checkbox values. Never copy
-                      // signature, initials, name, date, or email insertions.
-                      const keepPrefill = (
-                        [
-                          FieldType.TEXT,
-                          FieldType.NUMBER,
-                          FieldType.CHECKBOX,
-                          FieldType.RADIO,
-                          FieldType.DROPDOWN,
-                        ] as FieldType[]
-                      ).includes(field.type);
-
+                      // Staff-typed text and checkbox values live in fieldMeta and are
+                      // copied with it. Nothing is copied as already filled in: the new
+                      // copy fills fields again from fieldMeta at signing, so edits made
+                      // on the copy (for example after "Needs to be fixed") land in the
+                      // signed PDF instead of the old values.
                       return {
                         envelopeId: duplicatedEnvelope.id,
                         envelopeItemId: oldEnvelopeItemToNewEnvelopeItemIdMap[field.envelopeItemId],
@@ -217,8 +210,8 @@ export const duplicateEnvelope = async ({ id, userId, teamId, overrides }: Dupli
                         positionY: field.positionY,
                         width: field.width,
                         height: field.height,
-                        customText: keepPrefill ? field.customText : '',
-                        inserted: keepPrefill ? field.inserted : false,
+                        customText: '',
+                        inserted: false,
                         fieldMeta: field.fieldMeta as PrismaJson.FieldMeta,
                       };
                     }),

@@ -272,7 +272,7 @@ export default function DocumentPage({ params }: Route.ComponentProps) {
                   <DocumentPageViewButton envelope={envelope} />
                 )}
 
-                {envelope.status === DocumentStatus.DRAFT && (
+                {(envelope.status === DocumentStatus.DRAFT || envelope.status === DocumentStatus.PENDING) && (
                   <DocumentPrintDownloadButton className="mt-2" envelopeId={envelope.id} />
                 )}
               </div>

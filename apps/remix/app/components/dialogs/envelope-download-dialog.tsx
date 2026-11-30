@@ -16,6 +16,10 @@ import { DocumentStatus, type EnvelopeItem } from '@prisma/client';
 import { DownloadIcon, FileTextIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { DocumentPrintDownloadButton } from '~/components/general/document/document-print-download-button';
+
+const FILLED_COPY_STATUSES: DocumentStatus[] = [DocumentStatus.DRAFT, DocumentStatus.PENDING, DocumentStatus.COMPLETED];
+
 type EnvelopeItemToDownload = Pick<EnvelopeItem, 'id' | 'envelopeId' | 'title' | 'order'>;
 
 type EnvelopeDownloadDialogProps = {
@@ -43,6 +47,9 @@ type EnvelopeDownloadDialogProps = {
    */
   token?: string;
   trigger: React.ReactNode;
+
+  /** KRE8ivU: team-side call sites show the filled copy option. */
+  showFilledCopy?: boolean;
 };
 
 export const EnvelopeDownloadDialog = ({
@@ -52,6 +59,7 @@ export const EnvelopeDownloadDialog = ({
   envelopeItems: initialEnvelopeItems,
   token,
   trigger,
+  showFilledCopy,
 }: EnvelopeDownloadDialogProps) => {
   const { toast } = useToast();
   const { t } = useLingui();
@@ -225,6 +233,30 @@ export const EnvelopeDownloadDialog = ({
                   </div>
                 </div>
               ))}
+
+          {/* KRE8ivU: filled copy for staff (not recipients). */}
+          {showFilledCopy && FILLED_COPY_STATUSES.includes(envelopeStatus) && (
+            <div className="flex items-center gap-4 rounded-lg border border-border bg-card p-4">
+              <div className="min-w-0 flex-1">
+                <h4 className="font-medium text-foreground text-sm">
+                  {envelopeStatus === DocumentStatus.COMPLETED ? 'Filled copy' : 'Filled form'}
+                </h4>
+                <p className="mt-0.5 text-muted-foreground text-xs">
+                  {envelopeStatus === DocumentStatus.COMPLETED
+                    ? 'Typed answers and checks on the form. Reference only, the Signed PDF is the legal copy.'
+                    : 'Typed answers and checks on the form. Unsigned spots stay blank for pen.'}
+                </p>
+              </div>
+
+              <DocumentPrintDownloadButton
+                className="w-auto flex-shrink-0 text-xs"
+                size="sm"
+                envelopeId={envelopeId}
+                label={envelopeStatus === DocumentStatus.COMPLETED ? 'Filled copy' : 'Filled'}
+                fileSuffix={envelopeStatus === DocumentStatus.COMPLETED ? 'filled copy (reference)' : 'filled'}
+              />
+            </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

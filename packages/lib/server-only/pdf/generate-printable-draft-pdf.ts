@@ -1,14 +1,16 @@
 // sort-imports-ignore
 import '../konva/skia-backend';
 
+import type { FieldWithSignature } from '@documenso/prisma/types/field-with-signature';
 import type { Canvas } from '@documenso/skia-canvas';
 import { PDF } from '@libpdf/core';
-import type { Field, Recipient } from '@prisma/client';
+import type { Recipient } from '@prisma/client';
 import { FieldType } from '@prisma/client';
 import Konva from 'konva';
 import { groupBy } from 'remeda';
 
 import type { TFieldMetaSchema } from '../../types/field-meta';
+import { fromCheckboxValue } from '../../universal/field-checkbox';
 import { konvaTextFontFamily } from '../../universal/field-renderer/field-generic-items';
 import { calculateFieldPosition } from '../../universal/field-renderer/field-renderer';
 import { renderField } from '../../universal/field-renderer/render-field';
@@ -37,7 +39,7 @@ const PEN_FIELD_LABEL: Partial<Record<FieldType, string>> = {
   [FieldType.EMAIL]: 'email',
 };
 
-export type PrintableField = Field;
+export type PrintableField = FieldWithSignature;
 
 export type PrintableRecipient = Pick<Recipient, 'id' | 'name' | 'signingOrder'>;
 
@@ -49,6 +51,21 @@ type PrintableItem = {
 type GeneratePrintableDraftPdfOptions = {
   items: PrintableItem[];
   recipients: PrintableRecipient[];
+  /** Small text printed at the bottom of every page, e.g. for reference copies. */
+  footerText?: string;
+};
+
+/** A pen field already completed by its signer (sent or completed forms). */
+const isCompletedPenField = (field: PrintableField) => {
+  if (!field.inserted) {
+    return false;
+  }
+
+  if (field.type === FieldType.SIGNATURE || field.type === FieldType.FREE_SIGNATURE) {
+    return Boolean(field.signature);
+  }
+
+  return Boolean(field.customText);
 };
 
 const getMeta = (field: PrintableField) => (field.fieldMeta as TFieldMetaSchema | null) ?? null;
@@ -116,7 +133,9 @@ const getSimpleCheckbox = (field: PrintableField) => {
     return null;
   }
 
-  return { checked: Boolean(meta.values?.[0]?.checked) };
+  const sentValues = field.inserted ? fromCheckboxValue(field.customText).filter((v) => v !== '') : [];
+
+  return { checked: Boolean(meta.values?.[0]?.checked) || sentValues.length > 0 };
 };
 
 export const getPenFieldLabel = (field: PrintableField, recipients: PrintableRecipient[]) => {
@@ -137,11 +156,13 @@ const renderPageOverlay = async ({
   pageHeight,
   fields,
   recipients,
+  footerText,
 }: {
   pageWidth: number;
   pageHeight: number;
   fields: PrintableField[];
   recipients: PrintableRecipient[];
+  footerText?: string;
 }) => {
   ensureFontLibrary();
 
@@ -149,6 +170,31 @@ const renderPageOverlay = async ({
   const layer = new Konva.Layer();
 
   for (const field of fields) {
+    if (PEN_FIELD_TYPES.has(field.type) && isCompletedPenField(field)) {
+      if (field.type === FieldType.FREE_SIGNATURE) {
+        continue;
+      }
+
+      renderField({
+        scale: 1,
+        field: {
+          renderId: field.id.toString(),
+          ...field,
+          width: Number(field.width),
+          height: Number(field.height),
+          positionX: Number(field.positionX),
+          positionY: Number(field.positionY),
+        },
+        translations: null,
+        pageLayer: layer,
+        pageWidth,
+        pageHeight,
+        mode: 'export',
+      });
+
+      continue;
+    }
+
     if (PEN_FIELD_TYPES.has(field.type)) {
       const { fieldX, fieldY, fieldWidth, fieldHeight } = calculateFieldPosition(
         {
@@ -266,6 +312,21 @@ const renderPageOverlay = async ({
     });
   }
 
+  if (footerText) {
+    layer.add(
+      new Konva.Text({
+        x: 0,
+        y: pageHeight - 11,
+        width: pageWidth,
+        align: 'center',
+        text: footerText,
+        fontSize: 7,
+        fontFamily: konvaTextFontFamily,
+        fill: '#b91c1c',
+      }),
+    );
+  }
+
   stage.add(layer);
   layer.draw();
 
@@ -278,7 +339,11 @@ const renderPageOverlay = async ({
   return pdf;
 };
 
-const buildItemPdf = async ({ pdfData, fields }: PrintableItem, recipients: PrintableRecipient[]) => {
+const buildItemPdf = async (
+  { pdfData, fields }: PrintableItem,
+  recipients: PrintableRecipient[],
+  footerText?: string,
+) => {
   const pdfDoc = await PDF.load(pdfData);
 
   pdfDoc.flattenAll();
@@ -286,7 +351,12 @@ const buildItemPdf = async ({ pdfData, fields }: PrintableItem, recipients: Prin
 
   const fieldsByPage = groupBy(fields, (field) => field.page);
 
-  for (const [pageNumber, pageFields] of Object.entries(fieldsByPage)) {
+  const pageNumbers = footerText
+    ? Array.from({ length: pdfDoc.getPageCount() }, (_, i) => String(i + 1))
+    : Object.keys(fieldsByPage);
+
+  for (const pageNumber of pageNumbers) {
+    const pageFields = fieldsByPage[Number(pageNumber)] ?? [];
     const page = pdfDoc.getPage(Number(pageNumber) - 1);
 
     if (!page) {
@@ -296,7 +366,13 @@ const buildItemPdf = async ({ pdfData, fields }: PrintableItem, recipients: Prin
     const pageWidth = page.width;
     const pageHeight = page.height;
 
-    const overlayBytes = await renderPageOverlay({ pageWidth, pageHeight, fields: pageFields, recipients });
+    const overlayBytes = await renderPageOverlay({
+      pageWidth,
+      pageHeight,
+      fields: pageFields,
+      recipients,
+      footerText,
+    });
     const overlayPdf = await PDF.load(overlayBytes);
     const embeddedPage = await pdfDoc.embedPage(overlayPdf, 0);
 
@@ -329,15 +405,20 @@ const buildItemPdf = async ({ pdfData, fields }: PrintableItem, recipients: Prin
 };
 
 /**
- * KRE8ivU: printable copy of a DRAFT for paper signing. Staff-typed values are
- * burned in. Signature, initials, date, name and email spots stay blank with a
- * line and a small label. Read-only: nothing is saved or sent.
+ * KRE8ivU: printable copy of a form. Staff-typed values are burned in.
+ * Signature, initials, date, name and email spots already completed by their
+ * signer are drawn; the rest stay blank with a line and a small label.
+ * Read-only: nothing is saved or sent. Never used to alter a sealed PDF.
  */
-export const generatePrintableDraftPdf = async ({ items, recipients }: GeneratePrintableDraftPdfOptions) => {
+export const generatePrintableDraftPdf = async ({
+  items,
+  recipients,
+  footerText,
+}: GeneratePrintableDraftPdfOptions) => {
   const itemPdfs: Uint8Array[] = [];
 
   for (const item of items) {
-    itemPdfs.push(await buildItemPdf(item, recipients));
+    itemPdfs.push(await buildItemPdf(item, recipients, footerText));
   }
 
   if (itemPdfs.length === 1) {

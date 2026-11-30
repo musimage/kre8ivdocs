@@ -96,6 +96,7 @@ export const DocumentPageViewDropdown = ({ envelope }: DocumentPageViewDropdownP
         )}
 
         <EnvelopeDownloadDialog
+          showFilledCopy
           envelopeId={envelope.id}
           envelopeStatus={envelope.status}
           isLegacy={envelope.internalVersion === 1}

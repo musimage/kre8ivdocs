@@ -74,6 +74,7 @@ export const DocumentPageViewButton = ({ envelope }: DocumentPageViewButtonProps
     ))
     .with({ isComplete: true }, () => (
       <EnvelopeDownloadDialog
+        showFilledCopy
         envelopeId={envelope.id}
         envelopeStatus={envelope.status}
         envelopeItems={envelope.envelopeItems}

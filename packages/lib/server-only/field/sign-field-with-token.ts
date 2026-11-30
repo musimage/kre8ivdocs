@@ -217,17 +217,32 @@ export const signFieldWithToken = async ({
     // !: should be inserted with their default value on document creation instead of
     // !: this weird programattic approach. Until that's fixed though this will verify
     // !: that the programmatic signed value is only that of its default.
+    // KRE8ivU: the request value is trimmed on the way in, so compare trimmed
+    // values. Checkboxes with a blank label are sent as `empty-value-<id>`,
+    // which is also how the PDF renderers match them.
+    const sameText = (a: string | null | undefined, b: string | null | undefined) =>
+      (a ?? '').trim() === (b ?? '').trim();
+
     const isAutomaticSigningValueValid = match(field.fieldMeta)
-      .with({ type: 'text' }, (meta) => customText === meta.text)
-      .with({ type: 'number' }, (meta) => customText === meta.value)
-      .with({ type: 'checkbox' }, (meta) =>
-        isDeepEqual(
-          fromCheckboxValue(customText ?? ''),
-          meta.values?.filter((v) => v.checked).map((v) => v.value) ?? [],
-        ),
-      )
-      .with({ type: 'radio' }, (meta) => customText === meta.values?.find((v) => v.checked)?.value)
-      .with({ type: 'dropdown' }, (meta) => customText === meta.defaultValue)
+      .with({ type: 'text' }, (meta) => sameText(customText, meta.text))
+      .with({ type: 'number' }, (meta) => sameText(customText, meta.value))
+      .with({ type: 'checkbox' }, (meta) => {
+        const sent = fromCheckboxValue(customText ?? '').filter((v) => v !== '');
+        const checked = meta.values?.filter((v) => v.checked) ?? [];
+
+        return (
+          isDeepEqual(
+            sent,
+            checked.map((v) => v.value).filter((v) => v !== ''),
+          ) ||
+          isDeepEqual(
+            sent,
+            checked.map((v) => (v.value.length > 0 ? v.value : `empty-value-${v.id}`)),
+          )
+        );
+      })
+      .with({ type: 'radio' }, (meta) => sameText(customText, meta.values?.find((v) => v.checked)?.value))
+      .with({ type: 'dropdown' }, (meta) => sameText(customText, meta.defaultValue))
       .otherwise(() => false);
 
     if (!isAutomaticSigningValueValid) {

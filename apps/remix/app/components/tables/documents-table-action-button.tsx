@@ -106,6 +106,7 @@ export const DocumentsTableActionButton = ({ row }: DocumentsTableActionButtonPr
     ))
     .with({ isComplete: true }, () => (
       <EnvelopeDownloadDialog
+        showFilledCopy
         envelopeId={row.envelopeId}
         envelopeStatus={row.status}
         token={recipient?.token}

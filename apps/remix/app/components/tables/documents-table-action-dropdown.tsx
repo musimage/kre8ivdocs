@@ -152,6 +152,7 @@ export const DocumentsTableActionDropdown = ({ row, onMoveDocument }: DocumentsT
         )}
 
         <EnvelopeDownloadDialog
+          showFilledCopy
           envelopeId={row.envelopeId}
           envelopeStatus={row.status}
           isLegacy={row.internalVersion === 1}
