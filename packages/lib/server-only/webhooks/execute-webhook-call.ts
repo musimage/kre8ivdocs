@@ -38,6 +38,8 @@ export const executeWebhookCall = async (options: {
       headers: {
         'Content-Type': 'application/json',
         'X-Documenso-Secret': secret ?? '',
+        // KRE8ivDocs: also send the secret as a Bearer token for receivers that expect it.
+        ...(secret ? { Authorization: `Bearer ${secret}` } : {}),
       },
     });
 
