@@ -234,7 +234,7 @@ export const EnvelopeDistributeDialog = ({
       toast({
         title: i18n._(errorMessage.title),
         description:
-          error.code === 'MISSING_RECIPIENT_EMAIL' && error.message ? error.message : i18n._(errorMessage.description),
+          (error.code === 'MISSING_RECIPIENT_EMAIL' || error.code === 'MISSING_REQUIRED_CHECKBOX') && error.message ? error.message : i18n._(errorMessage.description),
         variant: 'destructive',
         duration: 7500,
       });

@@ -272,6 +272,31 @@ export const insertFieldInPDFV1 = async (pdf: PDFDocument, field: FieldWithSigna
 
           currentX += itemWidth;
         }
+      } else if (values?.length === 1 && values[0].value.startsWith('empty-value-')) {
+        // KRE8ivU: a single box with no label (the guardian form) is drawn
+        // inside the field's own square, not 8 pt right and 12 pt down.
+        const checkbox = pdf.getForm().createCheckBox(`checkbox.${field.secondaryId}.0`);
+
+        if (selected.includes(values[0].value)) {
+          checkbox.check();
+        }
+
+        const size = Math.max(6, Math.min(fieldWidth, fieldHeight) - 2);
+        const boxX = fieldX + (fieldWidth - size) / 2;
+        const boxY = pageHeight - fieldY - fieldHeight + (fieldHeight - size) / 2;
+        const position =
+          pageRotationInDegrees !== 0
+            ? adjustPositionForRotation(pageWidth, pageHeight, boxX, boxY, pageRotationInDegrees)
+            : { xPos: boxX, yPos: boxY };
+
+        checkbox.addToPage(page, {
+          x: position.xPos,
+          y: position.yPos,
+          height: size,
+          width: size,
+          borderWidth: 0,
+          rotate: degrees(pageRotationInDegrees),
+        });
       } else {
         // Vertical layout: original behavior
         for (const [index, item] of (values ?? []).entries()) {

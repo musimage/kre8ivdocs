@@ -44,6 +44,7 @@ import { getRecipientsWithMissingFields, isRecipientEmailValidForSending } from 
 import { getEnvelopeWhereInput } from '../envelope/get-envelope-by-id';
 import { insertFormValuesInPdf } from '../pdf/insert-form-values-in-pdf';
 import { assertUserNotDisabledById } from '../user/assert-user-not-disabled';
+import { findMissingGuardianFormSections, getStaffPrefillValue } from './kre8ivu-staff-values';
 import { triggerWebhook } from '../webhooks/trigger/trigger-webhook';
 
 export type SendDocumentOptions = {
@@ -168,6 +169,18 @@ export const sendDocument = async ({ id, userId, teamId, sendEmail, requestMetad
         .join(', ')}). Placeholder or blank emails cannot be sent.`,
       statusCode: 400,
     });
+  }
+
+  // KRE8ivU: the guardian form cannot go out with a required staff section blank.
+  if (envelope.status === DocumentStatus.DRAFT) {
+    const missingSections = findMissingGuardianFormSections(envelope.fields);
+
+    if (missingSections.length > 0) {
+      throw new AppError('MISSING_REQUIRED_CHECKBOX', {
+        message: `Check a box in every required section before sending (missing: ${missingSections.join(', ')}).`,
+        statusCode: 400,
+      });
+    }
   }
 
   // A recipientCount of 0 means unlimited recipients are allowed.
@@ -305,6 +318,26 @@ export const sendDocument = async ({ id, userId, teamId, sendEmail, requestMetad
     }
   }
 
+  // KRE8ivU: v1 documents. Write read-only staff values (typed text and checked
+  // boxes) into the signed record at send, so they are locked for the signer and
+  // always reach the sealed PDF. Previously this depended on the signer's
+  // browser auto-signing each box, which silently failed.
+  if (envelope.internalVersion === 1) {
+    for (const field of envelope.fields) {
+      const recipient = envelope.recipients.find((r) => r.id === field.recipientId);
+
+      if (!recipient || field.inserted || recipient.sendStatus === SendStatus.SENT) {
+        continue;
+      }
+
+      const customText = getStaffPrefillValue(field);
+
+      if (customText !== null) {
+        fieldsToAutoInsert.push({ fieldId: field.id, customText });
+      }
+    }
+  }
+
   if (isTspEnvelope(envelope) && envelope.status === DocumentStatus.DRAFT) {
     await materializeTspAnchorsForEnvelope({
       envelopeId: envelope.id,
@@ -323,7 +356,7 @@ export const sendDocument = async ({ id, userId, teamId, sendEmail, requestMetad
       });
     }
 
-    if (envelope.internalVersion === 2) {
+    if (envelope.internalVersion === 2 || fieldsToAutoInsert.length > 0) {
       const autoInsertedFields = await Promise.all(
         fieldsToAutoInsert.map(async (field) => {
           // Warning: Only auto-insert fields if the recipient has not been sent the document yet.

@@ -23,10 +23,16 @@ export const MISSING_RECIPIENT_EMAIL_ERROR_MESSAGE = {
   description: msg`Fill in a real email for every recipient before sending. Placeholder or blank emails cannot be sent.`,
 };
 
+export const MISSING_REQUIRED_CHECKBOX_ERROR_MESSAGE = {
+  title: msg`Check the required boxes`,
+  description: msg`Check a box in every required section (county, emergency medical, transportation, sharing, photos) before sending.`,
+};
+
 export const getDistributeErrorMessage = (code: string): ToastMessageDescriptor => {
   return match(code)
     .with('RECIPIENT_LIMIT_EXCEEDED', () => RECIPIENT_LIMIT_EXCEEDED_ERROR_MESSAGE)
     .with('MISSING_RECIPIENT_EMAIL', () => MISSING_RECIPIENT_EMAIL_ERROR_MESSAGE)
+    .with('MISSING_REQUIRED_CHECKBOX', () => MISSING_REQUIRED_CHECKBOX_ERROR_MESSAGE)
     .with(AppErrorCode.TOO_MANY_REQUESTS, () => FAIR_USE_LIMIT_EXCEEDED_ERROR_MESSAGE)
     .otherwise(() => ({
       title: msg`Something went wrong`,

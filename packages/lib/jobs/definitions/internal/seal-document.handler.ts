@@ -35,6 +35,7 @@ import { mapDocumentIdToSecondaryId } from '../../../utils/envelope';
 import { jobs } from '../../client';
 import type { JobRunIO } from '../../client/_internal/job';
 import type { TSealDocumentJobDefinition } from './seal-document';
+import { getStaffPrefillValue } from '../../../server-only/document/kre8ivu-staff-values';
 
 export const run = async ({ payload, io }: { payload: TSealDocumentJobDefinition; io: JobRunIO }) => {
   const { documentId, sendEmail = true, isResealing = false, requestMetadata } = payload;
@@ -411,7 +412,15 @@ const decorateAndSignPdf = async ({
   if (envelope.internalVersion === 1) {
     const legacy_pdfLibDoc = await PDFDocument.load(await pdfDoc.save({ useXRefStream: true }));
 
-    for (const field of envelopeItemFields) {
+    for (const unsealedField of envelopeItemFields) {
+      // KRE8ivU: safety net. A read-only staff value the signer saw (typed text or
+      // a checked box) is drawn even if it was never marked inserted, so the
+      // sealed PDF matches what the signer was shown. Rendering only; the
+      // database row is not changed here.
+      const staffValue = unsealedField.inserted ? null : getStaffPrefillValue(unsealedField);
+      const field =
+        staffValue !== null ? { ...unsealedField, customText: staffValue, inserted: true } : unsealedField;
+
       if (field.inserted) {
         if (envelope.useLegacyFieldInsertion) {
           await legacy_insertFieldInPDF(legacy_pdfLibDoc, field);
